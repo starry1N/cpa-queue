@@ -6,9 +6,9 @@ This fork uses `wuta-maintenance` for independently maintained changes. The upst
 
 | Repository | Fork | Maintenance baseline |
 | --- | --- | --- |
-| CPA Queue | https://github.com/GaoMingHa0/cpa-queue | upstream commit `44680f12a1f65edb6c9d79cdee9b714fd599e30d`, plus the existing `0.3.5-wuta.2` extensions |
-| CLIProxyAPI | https://github.com/GaoMingHa0/CLIProxyAPI | CPA `8.1.37`, commit `8dbe34fb595ef135f4b025807eb35d9c857e0dba` |
-| CPAMP | https://github.com/GaoMingHa0/cpamp | CPAMP `2.0.0-rc.2`, commit `a67352428894579fb06416797b8d56153b45bd5e` |
+| CPA Queue | https://github.com/starry1N/cpa-queue | upstream commit `44680f12a1f65edb6c9d79cdee9b714fd599e30d`, plus the existing `0.3.5-wuta.2` extensions |
+| CLIProxyAPI | https://github.com/starry1N/CLIProxyAPI | CPA `8.1.37`, commit `8dbe34fb595ef135f4b025807eb35d9c857e0dba` |
+| CPAMP | https://github.com/starry1N/cpamp | CPAMP `2.0.0-rc.2`, commit `a67352428894579fb06416797b8d56153b45bd5e` |
 
 Each local checkout uses `origin` for the personal fork and `upstream` for its original repository. Pushes default to `origin`. Core CPA and CPAMP are retained at the deployed source baselines; dynamic routing is still a design in [dynamic-routing-plan.md](dynamic-routing-plan.md), not an implemented feature.
 
