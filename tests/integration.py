@@ -306,7 +306,7 @@ async def run(base, stack, extra=None, *, priorities=(9,)):
         sid = secrets.token_hex(16)
         return {**access, "X-Session-ID": sid, "session_id": sid}
 
-    async def turn(ws=None):
+    async def turn(ws=None, headers=None, parent=None):
         payload = {
             "type": "response.create",
             "model": MODEL,
@@ -319,10 +319,12 @@ async def run(base, stack, extra=None, *, priorities=(9,)):
                 }
             ],
         }
+        if parent is not None:
+            payload["parent_session_id"] = parent
         if ws is False:
             del payload["type"]
             async with c.post(
-                url + "/v1/responses", headers=session_headers(), json=payload
+                url + "/v1/responses", headers=headers or session_headers(), json=payload
             ) as r:
                 return 200 if "response.completed" in await r.text() else r.status
         if ws is None:
@@ -521,6 +523,77 @@ async def run(base, stack, extra=None, *, priorities=(9,)):
             assert await job == 200
         await until(lambda: occupied([0, 0], 0))
         print("PASS sticky secondary credential after WS reconnect", flush=True)
+        # Capacity timeout skips only the full credential and commits the new session binding.
+        await patch({"account_timeout_failover": True, "wait_timeout": "5s"})
+        bound_headers = session_headers()
+        upstream.release.set()
+        assert await turn(False, bound_headers) == 200
+        await until(lambda: occupied([0, 0], 0))
+        upstream.release.clear()
+        busy = [asyncio.create_task(turn(ws)) for ws in pinned]
+        await until(lambda: occupied([2, 0], 0))
+        migrated = asyncio.create_task(turn(False, bound_headers))
+        await until(lambda: occupied([2, 0], 1))
+        await until(lambda: occupied([2, 1], 0), seconds=8)
+        upstream.release.set()
+        assert await asyncio.gather(*busy, migrated) == [200, 200, 200]
+        await until(lambda: occupied([0, 0], 0))
+        # Repeating the same HTTP session after A is free must stay on B.
+        upstream.release.clear()
+        rebound = asyncio.create_task(turn(False, bound_headers))
+        await until(lambda: occupied([0, 1], 0))
+        upstream.release.set()
+        assert await rebound == 200
+        await until(lambda: occupied([0, 0], 0))
+        print("PASS 5s account wait -> spare credential and persistent HTTP session rebind", flush=True)
+        # No eligible account with capacity: one wait budget, then 429, no overbooking.
+        await patch({"max_concurrency": 5})
+        upstream.release.clear()
+        all_busy = [asyncio.create_task(turn(ws)) for ws in pinned]
+        all_busy += [asyncio.create_task(turn(False, bound_headers)) for _ in range(2)]
+        await until(lambda: occupied([2, 2], 0))
+        full_headers = session_headers()
+        denied = asyncio.create_task(turn(False, full_headers))
+        await until(lambda: occupied([2, 2], 1))
+        assert await denied == 429
+        assert upstream.running == [2, 2]
+        upstream.release.set()
+        assert await asyncio.gather(*all_busy) == [200] * 4
+        await until(lambda: occupied([0, 0], 0))
+        print("PASS no spare capacity returns 429 without overbooking or leaked slots", flush=True)
+
+        await patch({"subagent_capacity_fallback": True})
+        parent_headers = session_headers()
+        child_one = session_headers()
+        child_two = session_headers()
+        parent_id = parent_headers["session_id"]
+        upstream.release.set()
+        assert await turn(False, parent_headers) == 200
+        await until(lambda: occupied([0, 0], 0))
+        # Parent running on A leaves one free slot: child one must inherit A.
+        upstream.release.clear()
+        parent_job = asyncio.create_task(turn(False, parent_headers))
+        await until(lambda: occupied([1, 0], 0))
+        child_job = asyncio.create_task(turn(False, child_one, parent_id))
+        await until(lambda: occupied([2, 0], 0), seconds=3)
+        # A is full: child two uses B immediately, without the 5s account wait.
+        overflow_child = asyncio.create_task(turn(False, child_two, parent_id))
+        await until(lambda: occupied([2, 1], 0), seconds=3)
+        upstream.release.set()
+        assert await asyncio.gather(parent_job, child_job, overflow_child) == [200, 200, 200]
+        await until(lambda: occupied([0, 0], 0))
+        # Parent stays A, the migrated child stays B even while A is free.
+        upstream.release.clear()
+        continued_child = asyncio.create_task(turn(False, child_two, parent_id))
+        await until(lambda: occupied([0, 1], 0), seconds=3)
+        parent_job = asyncio.create_task(turn(False, parent_headers))
+        await until(lambda: occupied([1, 1], 0), seconds=3)
+        upstream.release.set()
+        assert await asyncio.gather(parent_job, continued_child) == [200, 200]
+        await until(lambda: occupied([0, 0], 0))
+        print("PASS child inherits free parent, full parent spills to B, child remains B and parent remains A", flush=True)
+        await patch({"subagent_capacity_fallback": False})
+        await patch({"account_timeout_failover": False})
         await patch({"max_account_concurrency": 0})
 
         async def disabled():

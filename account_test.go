@@ -397,3 +397,159 @@ func TestAccountPrivacyAndHistoryBound(t *testing.T) {
 		}
 	})
 }
+
+func TestAccountTimeoutFailover(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		g := withAccountLimit(t, 4, 1, 10, 5*time.Second)
+		cfg := g.cfg
+		cfg.AccountTimeoutFailover = true
+		if err := g.configure(cfg); err != nil {
+			t.Fatal(err)
+		}
+		if !g.acquire("busy", "m", "") || !trySelected(g, "busy", "A") {
+			t.Fatal("occupy A")
+		}
+		if !g.acquire("next", "m", "") {
+			t.Fatal("global")
+		}
+		done := make(chan bool, 1)
+		go func() { done <- trySelected(g, "next", "A") }()
+		synctest.Wait()
+		time.Sleep(4 * time.Second)
+		synctest.Wait()
+		if len(done) != 0 {
+			t.Fatal("failed over early")
+		}
+		time.Sleep(time.Second)
+		synctest.Wait()
+		if <-done || !g.shouldFailover("next") {
+			t.Fatal("expected candidate-only refusal")
+		}
+		if trySelected(g, "next", "A") {
+			t.Fatal("busy A admitted")
+		}
+		if !trySelected(g, "next", "B") || g.shouldFailover("next") {
+			t.Fatal("B not admitted")
+		}
+		if g.counts[authKey("A")] != 1 || g.counts[authKey("B")] != 1 {
+			t.Fatal("capacity accounting")
+		}
+		g.complete("next")
+		g.complete("next")
+		g.complete("busy")
+		if len(g.active) != 0 || len(g.counts) != 0 || g.queue.Len() != 0 {
+			t.Fatal("leak")
+		}
+	})
+}
+
+func TestTimeoutFailoverDoesNotMoveExplicitPin(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		g := withAccountLimit(t, 4, 1, 10, 5*time.Second)
+		cfg := g.cfg
+		cfg.AccountTimeoutFailover = true
+		_ = g.configure(cfg)
+		if !g.admit("busy", "m", "", authKey("A")) {
+			t.Fatal("occupy")
+		}
+		done := make(chan bool, 1)
+		go func() { done <- g.admit("pin", "m", "", authKey("A")) }()
+		synctest.Wait()
+		time.Sleep(5 * time.Second)
+		synctest.Wait()
+		if <-done || g.shouldFailover("pin") {
+			t.Fatal("explicit pin migrated")
+		}
+		g.complete("busy")
+	})
+}
+
+func TestTimeoutFailoverNoSpareAndCancellation(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		g := withAccountLimit(t, 4, 1, 10, 5*time.Second)
+		cfg := g.cfg
+		cfg.AccountTimeoutFailover = true
+		_ = g.configure(cfg)
+		for _, a := range []string{"A", "B"} {
+			if !g.acquire(a, "m", "") || !trySelected(g, a, a) {
+				t.Fatal("occupy")
+			}
+		}
+		if !g.acquire("next", "m", "") {
+			t.Fatal("global")
+		}
+		done := make(chan bool, 1)
+		go func() { done <- trySelected(g, "next", "A") }()
+		synctest.Wait()
+		time.Sleep(5 * time.Second)
+		synctest.Wait()
+		if <-done || trySelected(g, "next", "B") || !g.shouldFailover("next") {
+			t.Fatal("capacity exceeded")
+		}
+		g.complete("next")
+		if len(g.active) != 2 {
+			t.Fatal("fallback slot leaked")
+		}
+		if !g.acquire("cancel", "m", "") {
+			t.Fatal("global")
+		}
+		go func() { done <- trySelected(g, "cancel", "A") }()
+		synctest.Wait()
+		g.complete("cancel")
+		synctest.Wait()
+		if <-done || g.shouldFailover("cancel") {
+			t.Fatal("canceled request revived")
+		}
+		g.complete("A")
+		g.complete("B")
+	})
+}
+
+func TestSubagentUsesParentCapacityThenSpare(t *testing.T) {
+	g := withAccountLimit(t, 4, 2, 10, 5*time.Second)
+	cfg := g.cfg
+	cfg.SubagentCapacityFallback = true
+	if err := g.configure(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if !g.acquire("main", "m", "") || !trySelected(g, "main", "A") {
+		t.Fatal("parent")
+	}
+	if !g.acquire("child1", "m", "") || !g.selectAccountForSession("child1", authKey("A"), true) {
+		t.Fatal("child should share free parent slot")
+	}
+	if !g.acquire("child2", "m", "") {
+		t.Fatal("global")
+	}
+	if g.selectAccountForSession("child2", authKey("A"), true) || !g.shouldFailover("child2") {
+		t.Fatal("full parent should trigger immediate candidate skip")
+	}
+	if !g.selectAccountForSession("child2", authKey("B"), true) {
+		t.Fatal("spare")
+	}
+	if g.counts[authKey("A")] != 2 || g.counts[authKey("B")] != 1 || g.queue.Len() != 0 {
+		t.Fatal("accounting")
+	}
+	g.complete("child2")
+	g.complete("child1")
+	g.complete("main")
+	if len(g.counts) != 0 {
+		t.Fatal("leak")
+	}
+}
+
+func TestChildRequestIdentityGuards(t *testing.T) {
+	if !isChildRequest(map[string]any{"parent_session_id": "parent", "canonical_session_id": "child"}) {
+		t.Fatal("child")
+	}
+	for _, m := range []map[string]any{
+		{}, {"parent_session_id": "same", "canonical_session_id": "same"},
+		{"parent_session_id": "parent", "canonical_session_id": "child", "pinned_auth_id": "A"},
+		{"parent_session_id": "parent", "canonical_session_id": "child", "is_compaction": true},
+		{"parent_session_id": "parent", "canonical_session_id": "child", "node_kind": "compaction"},
+	} {
+		if isChildRequest(m) {
+			t.Fatal("invalid or pinned identity treated as child")
+		}
+	}
+}

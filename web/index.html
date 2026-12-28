@@ -105,6 +105,8 @@
     <p data-i="scope"></p>
     <div class="fields">
       <label><span data-i="globalLimit"></span><input id="cfgLimit" type="number" min="1" max="1000" required></label>
+      <label><span>子代理满载时分配空闲账号 / Subagent capacity fallback</span><input id="cfgSubagent" type="checkbox"></label>
+      <label><span>容量等待超时后换号 / Fail over after account wait</span><input id="cfgFailover" type="checkbox"></label>
       <label><span data-i="accountLimit"></span><input id="cfgAccount" type="number" min="0" max="1000" required></label>
       <label><span data-i="capacity"></span><input id="cfgQueue" type="number" min="0" max="1000" required></label>
       <label><span data-i="timeout"></span><input id="cfgWait" type="number" min="0" max="30" step="0.001" required></label>

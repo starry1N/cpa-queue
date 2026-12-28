@@ -48,6 +48,10 @@ func (g *gate) release(a accountID) {
 // Switching after an upstream error releases the old credential under the
 // same lock. The retry never holds two slots and gets no new wait budget.
 func (g *gate) selectAccount(id string, a accountID) bool {
+	return g.selectAccountForSession(id, a, false)
+}
+
+func (g *gate) selectAccountForSession(id string, a accountID, child bool) bool {
 	g.mu.Lock()
 	r := g.active[id]
 	if r == nil || a == noAccount {
@@ -77,8 +81,19 @@ func (g *gate) selectAccount(id string, a accountID) bool {
 	g.observe(now)
 	if r.account != noAccount {
 		g.release(r.account)
+		r.account = noAccount
 	}
 	g.consumeHint(a)
+	if child && g.cfg.SubagentCapacityFallback && r.allowFailover && !g.available(a) {
+		r.failover = true
+		g.history.record(r, now, "subagent_failover")
+		g.mu.Unlock()
+		return false
+	}
+	if r.failover && !g.available(a) {
+		g.mu.Unlock()
+		return false
+	}
 	r.account = a
 	if g.available(a) {
 		g.use(a)
@@ -91,7 +106,22 @@ func (g *gate) selectAccount(id string, a accountID) bool {
 	// not force CPA to rebind or consume a credential retry on this path.
 	delete(g.active, id)
 	g.drain(now)
-	return g.enqueue(r, now)
+	ok := g.enqueue(r, now)
+	if !ok {
+		return false
+	}
+	g.mu.Lock()
+	reroute := g.active[id] == r && r.failover && r.account == noAccount
+	g.mu.Unlock()
+	return !reroute
+}
+
+// shouldFailover distinguishes candidate-only refusal from a request rejection.
+func (g *gate) shouldFailover(id string) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	r := g.active[id]
+	return r != nil && r.failover && r.account == noAccount
 }
 
 // CPA offers only eligible IDs, providers and priorities to its native

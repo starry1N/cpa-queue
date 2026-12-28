@@ -13,12 +13,14 @@ import (
 )
 
 type config struct {
-	PerAccount int               `yaml:"max_account_concurrency"`
-	Max        int               `yaml:"max_concurrency"`
-	Queue      int               `yaml:"max_queue"`
-	Wait       time.Duration     `yaml:"wait_timeout"`
-	Timezone   string            `yaml:"timezone"`
-	Aliases    map[string]string `yaml:"caller_aliases"`
+	SubagentCapacityFallback bool              `yaml:"subagent_capacity_fallback"`
+	AccountTimeoutFailover   bool              `yaml:"account_timeout_failover"`
+	PerAccount               int               `yaml:"max_account_concurrency"`
+	Max                      int               `yaml:"max_concurrency"`
+	Queue                    int               `yaml:"max_queue"`
+	Wait                     time.Duration     `yaml:"wait_timeout"`
+	Timezone                 string            `yaml:"timezone"`
+	Aliases                  map[string]string `yaml:"caller_aliases"`
 }
 
 func defaults() config {

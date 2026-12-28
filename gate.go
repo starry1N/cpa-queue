@@ -11,6 +11,7 @@ import (
 // and may switch credentials on retry. It owns at most one global slot and
 // one credential slot. Only an opaque, truncated account code is displayed.
 type request struct {
+	allowFailover, failover         bool
 	id, model, caller               string
 	account                         accountID
 	number                          uint64
@@ -108,7 +109,12 @@ func (g *gate) finishWait(w *waiter, now time.Time, outcome string) {
 	delete(g.pending, r.id)
 	r.waited += max(0, now.Sub(r.waitingSince))
 	r.waitingSince = time.Time{}
-	if outcome == "admitted" {
+	if outcome == "timeout" && g.cfg.AccountTimeoutFailover && r.allowFailover && r.account != noAccount && len(g.active) < g.cfg.Max {
+		r.account = noAccount
+		r.failover = true
+		g.history.record(r, now, "failover")
+		g.start(r, now)
+	} else if outcome == "admitted" {
 		g.start(r, now)
 	} else {
 		if outcome == "canceled" {
@@ -167,7 +173,7 @@ func (g *gate) admit(id, model, caller string, pinned accountID) bool {
 		return g.await(el.Value.(*waiter))
 	}
 	g.sequence++
-	r := &request{id: strings.Clone(id), number: g.sequence, model: model, caller: caller, account: pinned}
+	r := &request{id: strings.Clone(id), number: g.sequence, model: model, caller: caller, account: pinned, allowFailover: pinned == noAccount}
 	if len(g.active) < g.cfg.Max && g.available(pinned) {
 		g.start(r, now)
 		g.mu.Unlock()

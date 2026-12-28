@@ -75,3 +75,11 @@ Linux amd64、CPA 8.1.37、Candy 0.4.10、开启请求日志，客户端与模�
 - [集成测试](../tests/integration.py) 用较小的上限复现关键行为，包含真实 CPA 进程和模拟上游。[浏览器测试](../tests/browser.py) 使用合成数据。上面的完整规模压测与 OAuth 故障实验是历史专项验证，常规测试不会自动重跑全部场景。
 - SDK 依赖为 v8.1.33，v0.3.5 的实测宿主为 8.1.37。升级先确认原生插件 ABI v2 支持，再核对已注册、实际生效、版本和模拟上游峰值。仅检查进程存活可能漏掉注册失败。替换动态库会清空内存统计。
 - [官方商店](https://github.com/router-for-me/CLIProxyAPI-Plugins-Store/pull/502) 按 GitHub 最新正式 Release 解析版本。若已安装版本可见而商店版本为空，先查重复源。手动安装且同 ID 来自多个源时，[CPA 可能跳过版本检查](https://github.com/router-for-me/CLIProxyAPI/blob/v8.1.37/internal/api/handlers/management/plugin_store.go#L812-L826)。
+
+## Local extension 0.3.5-wuta.1
+
+The user explicitly requested capacity-driven migration, overriding the upstream convention to keep bound sessions waiting until rejection. account_timeout_failover is opt-in. The gate preserves at most one global reservation after account timeout, records failover, and asks CPA to skip full credentials through TerminateScope: credential; the after-auth check remains authoritative. No cooldown or upstream-failure event is emitted. Explicit before-auth pins are excluded. Tests cover the five-second boundary, cancellation, no spare capacity, accounting, actual secondary upstream receipt and persistent HTTP session rebinding. Upstream defaults remain intact when disabled.
+
+## Local extension 0.3.5-wuta.2
+
+subagent_capacity_fallback enables immediate candidate-only refusal for child sessions selected onto full credentials. Existing CPA affinity is authoritative for parent preference and persistent child/parent bindings. An accounting fix clears the released account before checking another candidate, preventing duplicate release during repeated refusal. Tests exercise parent A plus child on the free A slot, immediate child spillover to B, continued child B after A is free, and continued parent A. Existing timeout, explicit pin, mixed-protocol, race and browser regression suites pass. Do not force stateful continuations to migrate.

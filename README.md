@@ -115,3 +115,17 @@ plugins:
 欢迎在 GitHub 点 Star、[提交反馈](https://github.com/liao-hao/cpa-queue/issues) 或贡献测试和翻译。请先移除日志、截图中的凭据和真实请求内容。
 
 [MIT License](LICENSE) · 独立社区插件
+
+## 本机扩展：账号容量等待超时后换号
+
+本机版本 `0.3.5-wuta.1` 新增 `account_timeout_failover`（默认 `false`）。开启后，普通可重选请求在账号并发等待预算耗尽时，保留一个全局名额，并以凭据级拒绝让 CPA 检查其他可用候选。后续候选满载时立即跳过，不重复排队。所有候选都无名额时返回 429；不会给原凭据施加上游冷却。等待时长沿用 `wait_timeout`，本机设为 `5s`。全局容量已满或队列已满时保留原有 429 行为。
+
+CPA 在新凭据成功处理请求后提交会话绑定。已验证 CPA 8.1.37 的完整历史 HTTP Responses 会话等待 5 秒后迁移并持续绑定新账号。显式 `pinned_auth_id` 的准入等待仍不可迁移；需要原账号服务器状态的 WebSocket/previous_response_id 续接不能保证迁移，遵守 CPA 的凭据约束并在不可重选时返回 429。已有流式输出不会中途迁移。
+
+配置：`plugins.configs.cpa-queue.account_timeout_failover: true`。面板设置新增“容量等待超时后换号”，状态接口返回 `accountTimeoutFailover`。
+
+## 本机扩展：子代理优先继承，有空位才共用
+
+`0.3.5-wuta.2` 新增 `subagent_capacity_fallback`（默认 false）。保留 CPA 的父会话继承：父账号有名额就共用；子会话选中的账号满载时，立即按凭据范围跳过，让 CPA 从可用候选中选择有名额的账号，不先等待 5 秒。成功后保持子会话独立绑定，不修改父会话。全部候选都满载时返回 429，全局容量和队列策略不变。已独立绑定的子会话在自己的账号有空位时不回迁父账号，满载时可再次寻找空闲账号。
+
+只读取宿主规范化的 canonical_session_id 与 parent_session_id，不读取请求正文；压缩续接和显式账号锁定不按普通子代理迁移。状态接口增加 subagentCapacityFallback，面板增加“子代理满载时分配空闲账号”。CPA 自身的模型、优先级、冷却和续接限制仍然有效。

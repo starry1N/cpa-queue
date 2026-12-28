@@ -1260,6 +1260,8 @@
     return JSON.stringify([
       c.max_concurrency ?? 10,
       c.max_account_concurrency ?? 0,
+      c.account_timeout_failover ?? false,
+      c.subagent_capacity_fallback ?? false,
       c.max_queue,
       c.wait_timeout,
       c.timezone,
@@ -1275,6 +1277,8 @@
     $("aliasRows").replaceChildren();
     $("aliases").open = false;
     $("cfgAccount").value = state.accountLimit || 0;
+    $("cfgFailover").checked = !!state.accountTimeoutFailover;
+    $("cfgSubagent").checked = !!state.subagentCapacityFallback;
     $("cfgLimit").value = state.limit;
     $("cfgQueue").value = state.queueLimit;
     $("cfgWait").value = state.timeoutMs / 1000;
@@ -1293,6 +1297,8 @@
       if (current !== session || opening !== editorSession || !$("editor").open)
         return;
       $("cfgAccount").value = live.accountLimit || 0;
+      $("cfgFailover").checked = !!(cfg.account_timeout_failover ?? live.accountTimeoutFailover);
+      $("cfgSubagent").checked = !!(cfg.subagent_capacity_fallback ?? live.subagentCapacityFallback);
       $("cfgLimit").value = live.limit;
       $("cfgQueue").value = live.queueLimit;
       $("cfgWait").value = live.timeoutMs / 1000;
@@ -1369,6 +1375,8 @@
       const patch = {
         max_concurrency: limit,
         max_account_concurrency: accountLimit,
+        account_timeout_failover: $("cfgFailover").checked,
+        subagent_capacity_fallback: $("cfgSubagent").checked,
         max_queue: queue,
         wait_timeout: wait + "ms",
         timezone,

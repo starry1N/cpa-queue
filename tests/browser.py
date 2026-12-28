@@ -671,17 +671,23 @@ async def test():
         await label.fill("task-123456")
         await page.locator("#cfgQueue").fill("4")
         await page.locator("#cfgAccount").fill("7")
+        await page.locator("#cfgFailover").check()
+        await page.locator("#cfgSubagent").check()
         await page.click("#save")
         await page.locator("#editor").wait_for(state="hidden")
         assert config["max_queue"] == 4 and list(config["caller_aliases"].values()) == [
             "task-123456"
         ]
         assert config["max_account_concurrency"] == 7
+        assert config["account_timeout_failover"] is True
+        assert config["subagent_capacity_fallback"] is True
         assert "account_aliases" not in config and "@example." not in str(config)
         await page.click("#settings")
         await page.locator("#save:enabled").wait_for()
         await page.click("#aliases summary")
         assert await label.input_value() == "task-123456"
+        assert await page.locator("#cfgFailover").is_checked()
+        assert await page.locator("#cfgSubagent").is_checked()
         await page.locator("#aliasRows button").first.click()
         await page.click("#save")
         await page.locator("#editor").wait_for(state="hidden")

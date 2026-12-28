@@ -110,3 +110,13 @@ The full [GitHub Actions rehearsal](.github/workflows/ci.yml) loads the plugin i
 Stars, [issues](https://github.com/liao-hao/cpa-queue/issues) and pull requests are welcome. Remove credentials and real prompt content from reports.
 
 [MIT License](LICENSE) · Independent community plugin
+
+## Local capacity failover extension
+
+Version `0.3.5-wuta.1` adds `account_timeout_failover` (default false). A reselectable request waiting on a full credential uses the existing wait budget, then retains a global reservation and refuses full candidates with credential scope. Spare eligible credentials are admitted atomically without a new waiting budget. Exhaustion returns 429 without credential cooldown. Full global capacity or a full queue retains the original rejection behavior.
+
+CPA 8.1.37 integration tests verify a full-history HTTP Responses session moves after five seconds and stays bound to the successful secondary credential. Explicit admission pins and provider-state-dependent continuations are not forcibly migrated. No migration occurs after response output starts. The dashboard and status field accountTimeoutFailover expose the opt-in behavior.
+
+## Local subagent capacity fallback
+
+Version 0.3.5-wuta.2 adds subagent_capacity_fallback (default false). Keep native parent affinity when capacity is available. For a child execution selected onto a full credential, request candidate-only reselection immediately, preserving the global reservation. The successful child binding stays independent; the parent binding is untouched. If all candidates are full, return 429. Existing global/queue policies are unchanged. A child already on a spare credential stays there while capacity exists. Explicit credential pins and compaction continuations are excluded. Recognition uses host-normalized identities only, without request bodies.

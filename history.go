@@ -111,20 +111,22 @@ func (h *history) record(req *request, now time.Time, outcome string) {
 }
 
 type snapshot struct {
-	AccountLimit int              `json:"accountLimit"`
-	Accounts     []accountSummary `json:"accounts"`
-	Version      string           `json:"version"`
-	Now          int64            `json:"now"`
-	Limit        int              `json:"limit"`
-	QueueLimit   int              `json:"queueLimit"`
-	TimeoutMS    int64            `json:"timeoutMs"`
-	Timezone     string           `json:"timezone"`
-	Warning      string           `json:"warning,omitempty"`
-	Daily        daily            `json:"daily"`
-	Active       []entry          `json:"active"`
-	Queue        []entry          `json:"queue"`
-	Recent       []entry          `json:"recent"`
-	Series       [][3]int64       `json:"series"`
+	SubagentCapacityFallback bool             `json:"subagentCapacityFallback"`
+	AccountTimeoutFailover   bool             `json:"accountTimeoutFailover"`
+	AccountLimit             int              `json:"accountLimit"`
+	Accounts                 []accountSummary `json:"accounts"`
+	Version                  string           `json:"version"`
+	Now                      int64            `json:"now"`
+	Limit                    int              `json:"limit"`
+	QueueLimit               int              `json:"queueLimit"`
+	TimeoutMS                int64            `json:"timeoutMs"`
+	Timezone                 string           `json:"timezone"`
+	Warning                  string           `json:"warning,omitempty"`
+	Daily                    daily            `json:"daily"`
+	Active                   []entry          `json:"active"`
+	Queue                    []entry          `json:"queue"`
+	Recent                   []entry          `json:"recent"`
+	Series                   [][3]int64       `json:"series"`
 }
 
 func (g *gate) snapshot() snapshot {
@@ -133,7 +135,7 @@ func (g *gate) snapshot() snapshot {
 	g.drain(now)
 	h := &g.history
 	s := snapshot{
-		Version: version, AccountLimit: g.cfg.PerAccount, Now: now.UnixMilli(), Limit: g.cfg.Max, QueueLimit: g.cfg.Queue,
+		SubagentCapacityFallback: g.cfg.SubagentCapacityFallback, AccountTimeoutFailover: g.cfg.AccountTimeoutFailover, Version: version, AccountLimit: g.cfg.PerAccount, Now: now.UnixMilli(), Limit: g.cfg.Max, QueueLimit: g.cfg.Queue,
 		TimeoutMS: g.cfg.Wait.Milliseconds(), Timezone: g.cfg.Timezone, Warning: g.warning,
 		Daily: h.day, Active: make([]entry, 0, len(g.active)), Queue: make([]entry, 0, g.queue.Len()),
 		Recent: make([]entry, 0, h.size), Series: make([][3]int64, 0, h.used),

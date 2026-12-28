@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	version       = "0.3.5"
+	version       = "0.3.5-wuta.2"
 	repository    = "https://github.com/liao-hao/cpa-queue"
 	resourcePath  = "/v0/resource/plugins/cpa-queue/dashboard"
 	statusPath    = "/v0/management/cpa-queue/status"
@@ -68,6 +68,8 @@ func register() registration {
 			Name: "CPA Queue", Version: version, Author: "liao-hao", GitHubRepository: repository,
 			Logo: "https://raw.githubusercontent.com/liao-hao/cpa-queue/main/docs/icon.svg",
 			ConfigFields: []pluginapi.ConfigField{
+				{Name: "subagent_capacity_fallback", Type: pluginapi.ConfigFieldTypeBoolean, Default: false, Description: "子代理账号满载时立即尝试空闲凭据 · Keep parent affinity when capacity exists; otherwise select spare capacity"},
+				{Name: "account_timeout_failover", Type: pluginapi.ConfigFieldTypeBoolean, Default: false, Description: "容量等待超时后尝试其他凭据 · Fail over after account capacity wait; explicit pins remain pinned"},
 				{Name: "max_concurrency", Type: pluginapi.ConfigFieldTypeInteger, Default: c.Max, Description: "执行上限 · Concurrent requests per process (1–1000)"},
 				{Name: "max_account_concurrency", Type: pluginapi.ConfigFieldTypeInteger, Default: c.PerAccount, Description: "单账号并发上限 · Per credential (0 = off, 1–1000)"},
 				{Name: "max_queue", Type: pluginapi.ConfigFieldTypeInteger, Default: c.Queue, Description: "排队上限 · Waiting requests (0–1000)"},
@@ -158,7 +160,12 @@ func handle(call *wire.Call) (*wire.Result, error) {
 			return nil, err
 		}
 		account, _ := req.Metadata["selected_auth_id"].(string)
-		out = capacityResponse(slots.selectAccount(req.RequestID, authKey(account)))
+		out = capacityResponse(slots.selectAccountForSession(req.RequestID, authKey(account), isChildRequest(req.Metadata)))
+		if slots.shouldFailover(req.RequestID) {
+			response := capacityResponse(false)
+			response.TerminateScope = "credential"
+			out = response
+		}
 	case pluginabi.MethodRequestComplete:
 		var req pluginapi.RequestCompletion
 		if err := call.Borrow(&req); err != nil {
@@ -195,3 +202,13 @@ func cliproxy_plugin_init_v2(host, plugin unsafe.Pointer) C.int {
 }
 
 func main() {}
+
+// isChildRequest uses only host-normalized identities; it never reads prompt bodies.
+func isChildRequest(metadata map[string]any) bool {
+	parent, _ := metadata["parent_session_id"].(string)
+	child, _ := metadata["canonical_session_id"].(string)
+	pin, _ := metadata["pinned_auth_id"].(string)
+	compact, _ := metadata["is_compaction"].(bool)
+	kind, _ := metadata["node_kind"].(string)
+	return pin == "" && parent != "" && child != "" && parent != child && !compact && kind != "compaction"
+}
